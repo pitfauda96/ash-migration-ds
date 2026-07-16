@@ -71,6 +71,8 @@ The Analytical Dataset sits on top of the SQL View and exposes measures and dime
 | `HAS_VIOLATION` | Has Violation (0/1) |
 | `SUSPECTED_INACTIVE` | Suspected Inactive (0/1) |
 | `VIOLATION_CODES` | Violation Codes |
+| `OTHER_BOM_PLANTS` | Other BOM Plants |
+| `RECOMMENDATION` | Recommended Action |
 
 ### Measures (aggregated — use SUM or COUNT)
 
@@ -94,8 +96,9 @@ The Analytical Dataset sits on top of the SQL View and exposes measures and dime
 | `ZPLP1` | Planned Price | MAX |
 | `PIR_PRICE` | PIR Price | MAX |
 
-> **Calculated measure — add manually:**
+> **Calculated measures — add manually:**
 > - `Pass Rate (%)` = `(COUNT(*) - SUM(HAS_VIOLATION) - SUM(SUSPECTED_INACTIVE)) / (COUNT(*) - SUM(SUSPECTED_INACTIVE)) * 100`
+> - `Unique Materials` = COUNT DISTINCT on `MATNR`. In the Analytical Dataset editor, add a new measure, set the aggregation type to **Count Distinct**, and select the `MATNR` column. This gives the number of distinct materials regardless of how many plants they appear in.
 
 4. Click **Deploy**
 

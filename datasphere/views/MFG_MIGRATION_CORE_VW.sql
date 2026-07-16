@@ -239,7 +239,21 @@ CORE AS (
                  > 0
             THEN 'Y'
             ELSE 'N'
-        END                                                        AS HAS_OTHER_BOM_PLANTS
+        END                                                        AS HAS_OTHER_BOM_PLANTS,
+
+        -- OTHER_BOM_PLANTS: comma-separated list of plants (≠ current WERKS, ≠ excluded 5404)
+        -- where this MATNR has a BOM header. Only populated when HAS_OTHER_BOM_PLANTS = 'Y'.
+        -- Shown in the Drilldown view to help the analyst identify the correct SPK source plant.
+        (
+            SELECT STRING_AGG(PL, ', ')
+            FROM (
+                SELECT DISTINCT UPPER(TRIM("Plant")) AS PL
+                FROM /* @PLACEHOLDER BOM_ITEMS */ "BOM_ITEMS"
+                WHERE UPPER(TRIM("Material_Number")) = UPPER(TRIM(P."CC_Product_Number"))
+                  AND UPPER(TRIM("Plant"))           <> UPPER(TRIM(P."CC_Plant"))
+                  AND UPPER(TRIM("Plant"))           NOT IN ('5404')
+            )
+        )                                                          AS OTHER_BOM_PLANTS
 
     FROM /* @PLACEHOLDER MAT_PLANT */ "MAT_PLANT" P
 
@@ -319,6 +333,7 @@ SELECT
     IS_SOBSL_50,
     HAS_B_SOBSL,
     HAS_OTHER_BOM_PLANTS,
+    OTHER_BOM_PLANTS,
 
     -- ── Rule flags ────────────────────────────────────────────
     -- 1 = rule fires on this row, 0 = compliant or not applicable.
@@ -468,6 +483,43 @@ SELECT
                )                                                                                      THEN 'R7_SPK,'       ELSE '' END
         ||CASE WHEN MTART = 'ZHLB' AND BESKZ = 'F' AND HAS_B_SOBSL = 0                              THEN 'RB_SPK_MISS,'  ELSE '' END
         ||CASE WHEN BESKZ IN ('E','X') AND IS_BOM_HEADER = 'N' AND COMP_COUNT > 0                    THEN 'R8_ORPHAN_MAKE,' ELSE '' END
-    , ',') AS VIOLATION_CODES
+    , ',') AS VIOLATION_CODES,
+
+    -- ── RECOMMENDATION ────────────────────────────────────────
+    -- Plain-language action for the analyst. Based on the highest-
+    -- priority rule that fired (RS_INACT > R1_BOTH > R4 > R8 > …).
+    -- Empty string for compliant rows.
+    CASE
+        -- Suspected inactive overrides hard violations
+        WHEN MTART IN ('ZROH','ZPUR') AND SCHGT <> 'X'
+             AND COMP_COUNT = 0 AND PIR_PRICE <= 0 AND ZPLP1 <= 0
+            THEN 'Verify if material is still active. If not, flag for deletion (purchased material with no BOM usage and no price).'
+        WHEN MTART IN ('ZFRT','ZHLB')
+             AND COMP_COUNT = 0 AND BOM_FLAG = 'N' AND ROUTING_FLAG = 'N'
+            THEN 'Verify if material is still active. If not, flag for deletion (make/semi-finished with no BOM usage, no BOM, and no Routing).'
+        -- Hard violations in severity order
+        WHEN BESKZ IN ('E','X') AND IS_SOBSL_50 = 0 AND BOM_FLAG = 'N' AND ROUTING_FLAG = 'N'
+            THEN 'Create both a BOM and a Routing for plant ' || WERKS || ' before migration.'
+        WHEN MTART IN ('ZROH','ZPUR') AND BESKZ <> 'F'
+            THEN 'Set Procurement Type (BESKZ) to F — External Procurement — in the MRP 2 view for plant ' || WERKS || '.'
+        WHEN BESKZ IN ('E','X') AND IS_BOM_HEADER = 'N' AND COMP_COUNT > 0
+            THEN 'Create a BOM for this material in at least one plant, or remove it from the assemblies that reference it as a component.'
+        WHEN BESKZ IN ('E','X') AND IS_SOBSL_50 = 0 AND BOM_FLAG = 'N' AND ROUTING_FLAG = 'Y'
+            THEN 'Create a BOM for plant ' || WERKS || '.'
+        WHEN BESKZ IN ('E','X') AND IS_SOBSL_50 = 0 AND BOM_FLAG = 'Y' AND ROUTING_FLAG = 'N'
+            THEN 'Create a Routing / Task List for plant ' || WERKS || '.'
+        WHEN BESKZ IN ('E','X') AND IS_SOBSL_50 = 1 AND BOM_FLAG = 'N'
+            THEN 'Create a BOM for this phantom assembly in plant ' || WERKS || '.'
+        WHEN MTART = 'ZHLB' AND IS_SOBSL_50 = 0
+             AND ((HAS_B_SOBSL = 1 AND BESKZ IN ('E','X'))
+               OR (HAS_B_SOBSL = 0 AND BESKZ IN ('E','X') AND BOM_FLAG = 'N' AND HAS_OTHER_BOM_PLANTS = 'Y'))
+            THEN 'Set Procurement Type to F and define a B-type Special Procurement Key (MRP 2 view). BOM exists in: '
+                 || IFNULL(NULLIF(OTHER_BOM_PLANTS,''), 'see BOM data') || '.'
+        WHEN MTART = 'ZHLB' AND BESKZ = 'F' AND HAS_B_SOBSL = 0
+            THEN 'Define a B-type Special Procurement Key (B0–B9) pointing to the issuing plant, or confirm this material is produced locally and add a BOM in plant ' || WERKS || '.'
+        WHEN MTART IN ('ZROH','ZPUR') AND SCHGT <> 'X' AND PIR_PRICE <= 0 AND ZPLP1 <= 0
+            THEN 'Set a Planned Price in the Costing 1 view, or create a Purchase Info Record with a valid price for plant ' || WERKS || '.'
+        ELSE ''
+    END AS RECOMMENDATION
 
 FROM CORE
