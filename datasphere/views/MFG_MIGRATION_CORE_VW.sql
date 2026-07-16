@@ -76,17 +76,21 @@ BOM_VALID_PLANT_COUNT AS (
 
 -- ─────────────────────────────────────────────────────────────
 -- COMP_USAGE
--- How many BOM item lines reference each material as a component.
--- COMP_COUNT = 0 → material is never used downstream.
--- Used by RS_INACT_PRICE and RS_INACT_MAKE (suspected-inactive rules).
+-- How many BOM item lines reference each material as a component
+-- within the same plant. Plant-scoped so that a material used only
+-- in plant A does not suppress inactive/orphan flags in plant B.
+-- COMP_COUNT = 0 in this plant → no downstream usage here.
+-- Used by RS_INACT_PRICE, RS_INACT_MAKE, and R8_ORPHAN_MAKE.
 -- ─────────────────────────────────────────────────────────────
 COMP_USAGE AS (
     SELECT
         UPPER(TRIM("BOM_Component")) AS MATNR,
+        UPPER(TRIM("Plant"))         AS WERKS,
         COUNT(*)                     AS COMP_COUNT
     FROM /* @PLACEHOLDER BOM_ITEMS */ "BOM_ITEMS"
     WHERE UPPER(TRIM("BOM_Component")) <> ''
-    GROUP BY UPPER(TRIM("BOM_Component"))
+      AND UPPER(TRIM("Plant"))         <> ''
+    GROUP BY UPPER(TRIM("BOM_Component")), UPPER(TRIM("Plant"))
 ),
 
 -- ─────────────────────────────────────────────────────────────
@@ -274,9 +278,10 @@ CORE AS (
     LEFT JOIN BOM_VALID_PLANT_COUNT BVPC
            ON BVPC.MATNR = UPPER(TRIM(P."CC_Product_Number"))
 
-    -- Component usage count
+    -- Component usage count (plant-scoped: only BOMs within the same plant)
     LEFT JOIN COMP_USAGE CU
-           ON CU.MATNR = UPPER(TRIM(P."CC_Product_Number"))
+           ON  CU.MATNR = UPPER(TRIM(P."CC_Product_Number"))
+           AND CU.WERKS = UPPER(TRIM(P."CC_Plant"))
 
     -- Routing presence at this exact MATNR+WERKS
     LEFT JOIN ROUTING_PRESENCE RP
