@@ -2,6 +2,10 @@
 
 S/4HANA manufacturing migration readiness dashboard, translated from the standalone HTML tool into a Datasphere + Embedded SAC architecture.
 
+> **New to this tool?** Start with the [Functional Specification](FUNCTIONAL_SPEC.md) —
+> it explains what each rule checks in plain terms and flags every setting that was
+> tailored to the original customer and must be re-configured for a new project.
+
 ---
 
 ## Architecture
@@ -58,6 +62,7 @@ S/4HANA manufacturing migration readiness dashboard, translated from the standal
 ```
 mfg-migration-ds/
 ├── README.md                          ← you are here
+├── FUNCTIONAL_SPEC.md                 ← what the rules mean + what to re-configure
 ├── datasphere/
 │   ├── views/
 │   │   └── MFG_MIGRATION_CORE_VW.sql  ← main SQL view (join + rules engine)
